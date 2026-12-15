@@ -1,47 +1,125 @@
-# AuthGG
+<div align="center">
 
-Ứng dụng đăng nhập Google với React + ASP.NET Core. Flow hiện tại dùng OAuth 2.0 redirect ở backend:
+# 🔐 AuthGG
 
-1. React chuyển trình duyệt đến `GET /api/auth/google/login`.
-2. ASP.NET Core chuyển người dùng sang Google.
-3. Google callback về `/api/auth/google/callback`.
-4. Backend xác thực code, lưu user in-memory và tạo HttpOnly cookie.
-5. Backend redirect về `http://localhost:5173/auth/callback`.
-6. React gọi `/api/auth/me` để lấy user hiện tại.
+**Đăng nhập bằng Google với React + ASP.NET Core, dùng OAuth 2.0 phía server và cookie HttpOnly**
 
-## Cấu hình Google Cloud
+![.NET](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![Vite](https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white)
+![OAuth 2.0](https://img.shields.io/badge/OAuth-2.0-4285F4?logo=google&logoColor=white)
 
-Đã cấu hình cho local development:
+<img src="docs/login.png" alt="Màn hình đăng nhập AuthGG" width="720">
 
-- Authorized JavaScript origins: `http://localhost:5173`
-- Authorized redirect URI: `http://localhost:8000/api/auth/google/callback/`
+</div>
 
-Client Secret chỉ được đặt ở backend, không đưa vào React hoặc commit vào source.
+---
 
-## Chạy backend
+## ✨ Điểm nổi bật
 
-PowerShell:
+- **OAuth redirect ở backend:** Client Secret không bao giờ xuống trình duyệt.
+- **Phiên bằng cookie HttpOnly:** JavaScript không đọc được, không lưu token trong `localStorage`.
+- **API gọn:** đăng nhập, lấy thông tin người dùng, đăng xuất.
+- **Trả `401` thay vì redirect** khi API cần đăng nhập mà chưa có phiên.
+- **Swagger UI** bật sẵn ở môi trường Development.
 
-```gitbash
-export Google__ClientSecret="YOUR_GOOGLE_CLIENT_SECRET"
-dotnet restore ./AuthGG.Api/AuthGG.Api.csproj
+## 🔄 Luồng đăng nhập
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Người dùng
+    participant W as React (:5173)
+    participant A as ASP.NET Core (:8000)
+    participant G as Google
+
+    U->>W: Bấm "Đăng nhập bằng Google"
+    W->>A: GET /api/auth/google/login
+    A-->>U: 302 sang trang đăng nhập Google
+    U->>G: Đăng nhập và đồng ý cấp quyền
+    G-->>A: Callback kèm authorization code
+    A->>G: Đổi code lấy token, lấy hồ sơ
+    A-->>U: Set cookie authgg.session, redirect về React
+    W->>A: GET /api/auth/me (kèm cookie)
+    A-->>W: Thông tin người dùng
+```
+
+## 🚀 Chạy thử
+
+### Yêu cầu
+
+- [.NET SDK 10](https://dotnet.microsoft.com/download)
+- [Node.js](https://nodejs.org) 20.19+ hoặc 22.12+
+- Một OAuth Client trên Google Cloud
+
+### 1. Tạo OAuth Client
+
+Vào [Google Cloud Console → Credentials](https://console.cloud.google.com/apis/credentials), tạo **OAuth client ID** loại **Web application**:
+
+| Trường | Giá trị |
+|---|---|
+| Authorized JavaScript origins | `http://localhost:5173` |
+| Authorized redirect URIs | `http://localhost:8000/api/auth/google/callback/` |
+
+> [!IMPORTANT]
+> Giữ nguyên dấu `/` ở cuối redirect URI, nếu thiếu Google sẽ báo `redirect_uri_mismatch`.
+
+### 2. Backend
+
+**PowerShell**
+
+```powershell
+$env:Google__ClientId="YOUR_CLIENT_ID"
+$env:Google__ClientSecret="YOUR_CLIENT_SECRET"
 dotnet run --project ./AuthGG.Api
 ```
 
-Backend chạy tại `http://localhost:8000`.
+**Bash / Git Bash**
 
-## Chạy frontend
-
-```powershell
-cd .\AuthGG.Web
-npm.cmd install
-npm.cmd run dev
+```bash
+export Google__ClientId="YOUR_CLIENT_ID"
+export Google__ClientSecret="YOUR_CLIENT_SECRET"
+dotnet run --project ./AuthGG.Api
 ```
 
-Frontend chạy tại `http://localhost:5173`.
+API chạy tại `http://localhost:8000`, Swagger tại `http://localhost:8000/swagger`.
 
-## Ghi chú
+### 3. Frontend
 
-- User hiện được lưu trong `UserStore` bằng memory; restart backend sẽ xóa dữ liệu.
-- Session dùng cookie HttpOnly nên Client Secret và thông tin phiên không nằm trong localStorage.
-- Khi production, thay `UserStore` bằng database, dùng HTTPS và cấu hình cookie `Secure`.
+```bash
+cd AuthGG.Web
+npm install
+npm run dev
+```
+
+Mở `http://localhost:5173`. Nếu backend chạy ở địa chỉ khác, chép `.env.example` thành `.env` và sửa `VITE_API_URL`.
+
+## 📡 API
+
+| Method | Endpoint | Cần đăng nhập | Mô tả |
+|---|---|:---:|---|
+| `GET` | `/api/auth/google/login` | Không | Chuyển sang Google |
+| `GET` | `/api/auth/me` | Có | `subject`, `email`, `name`, `picture` |
+| `POST` | `/api/auth/logout` | Không | Xóa cookie phiên, trả `204` |
+
+## 🗂️ Cấu trúc
+
+```text
+├── AuthGG.Api/          # ASP.NET Core Web API
+│   ├── Controllers/     # AuthController
+│   ├── Models/          # AppUser
+│   ├── Services/        # UserStore (in-memory)
+│   └── Program.cs       # Cookie + Google authentication, CORS
+└── AuthGG.Web/          # React + Vite
+    └── src/             # main.jsx, styles.css
+```
+
+## ⚠️ Trước khi đưa lên production
+
+Đây là bản demo cho môi trường local. Cần làm thêm:
+
+- [ ] Thay `UserStore` bằng database (hiện restart là mất dữ liệu).
+- [ ] Chạy HTTPS và đổi `Cookie.SecurePolicy` thành `Always`.
+- [ ] Lưu secret bằng biến môi trường hoặc secret manager, không commit.
+- [ ] Đưa domain thật vào `Cors:Origins`, `Cors:FrontendUrl` và Google Console.
+- [ ] Thêm rate limiting và test.
